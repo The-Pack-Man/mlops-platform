@@ -1,0 +1,35 @@
+name: Dependency and container security
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install pinned Python auditor (isolated environment)
+        run: |
+          python3 -m venv "$RUNNER_TEMP/security-venv"
+          "$RUNNER_TEMP/security-venv/bin/python" -m pip install pip-audit==2.9.0
+          echo "$RUNNER_TEMP/security-venv/bin" >> "$GITHUB_PATH"
+      - name: Verify security gate behavior
+        run: python3 -m unittest discover -s tests -p test_security_gate.py -v
+      - name: Build and scan actual Compose images and Python environments
+        run: bash scripts/security_scan.sh
+      - name: Archive audit results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: dependency-and-image-security
+          path: security-reports/
+          if-no-files-found: warn
+          retention-days: 7
