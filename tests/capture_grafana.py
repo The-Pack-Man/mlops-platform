@@ -11,9 +11,9 @@ def main():
     target = Path("smoke-logs/grafana-model-health.png")
     target.parent.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True, args=["--no-proxy-server"])
+        browser = p.chromium.launch(headless=True, args=["--no-proxy-server", "--lang=en-US"])
         context = browser.new_context(viewport={"width": 1600, "height": 1000},
-                                      device_scale_factor=1)
+                                      device_scale_factor=1, locale="en-US", timezone_id="UTC")
         page = context.new_page()
         page.on("pageerror", lambda error: print(f"Grafana browser error: {error}"))
         page.on("requestfailed", lambda req: print(f"Grafana local request failed: {req.url.split('?')[0]} {req.failure}")
