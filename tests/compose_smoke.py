@@ -1,5 +1,7 @@
 """Black-box Compose smoke; no service stubs and no manual retrain request."""
 import json
+import os
+from pathlib import Path
 import subprocess
 import time
 from urllib.request import Request, urlopen
@@ -61,7 +63,24 @@ def main():
     # Verify monitoring, database, and real HTTP retraining trigger: never POST
     # /retrain here. Insufficient fresh data may be held on an early interval.
     result = wait_until(completed_search, 480, "automatic three-candidate search")
+    report_path = os.getenv("MLOPS_DEMO_REPORT")
+    if report_path:
+        path = Path(report_path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps(result, indent=2), flush=True)
+    print("\nChallenger decision summary:")
+    for name, trial in result["trials"].items():
+        if "error" in trial:
+            print(f"  {name}: ERROR {trial['error']}")
+            continue
+        metric = trial["selection"]["drift"]["brier"]
+        failed = [k for k, g in trial["guardrails"]["gates"].items() if not g["pass"]]
+        print(f"  {name}: drift Brier gain {metric['improvement']:+.4f}, "
+              f"95% CI [{metric['ci95_lower']:+.4f}, {metric['ci95_upper']:+.4f}]; "
+              f"failed gates: {', '.join(failed) or 'none'}")
+    print("  Final decision:", result["decision"],
+          "| champion promoted:", result["promoted"])
     assert all("error" not in trial for trial in result["trials"].values()), result
     assert result["cohorts"]["confirmation"]["drift"]["positive"] >= 20
     # Stop generators and further monitoring to freeze decision/registry checks.
@@ -85,6 +104,10 @@ def main():
         text=True,
     ).strip().split("|")
     assert all(int(count) > 0 for count in db_counts), db_counts
+    # Give the real dashboard an observable short stream of requests. No load test.
+    for _ in range(15):
+        prediction()
+        time.sleep(.5)
     # Monitoring stack readiness and actually published Prometheus API.
     wait_until(lambda: request("http://127.0.0.1:9090/api/v1/targets")["status"] == "success",
                60, "Prometheus target discovery")

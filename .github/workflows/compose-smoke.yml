@@ -9,12 +9,20 @@ jobs:
       COMPOSE_PROJECT_NAME: mlops-smoke
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
       - name: Validate Compose configuration
         run: docker compose config --quiet
-      - name: Build and start local stack
-        run: docker compose up --build -d
-      - name: Exercise real stack and wait for automatic challenger cycle
-        run: python3 tests/compose_smoke.py
+      - name: Run the one-command local demo and autonomous challenger cycle
+        env:
+          MLOPS_DEMO_REPORT: smoke-logs/decision.json
+        run: bash scripts/demo.sh
+      - name: Capture real Grafana dashboard
+        run: |
+          python3 -m pip install playwright==1.51.0
+          python3 -m playwright install --with-deps chromium
+          python3 tests/capture_grafana.py
       - name: Collect local stack diagnostics
         if: always()
         run: |

@@ -48,6 +48,14 @@ No cloud account required. Docker Compose v2.17+ and BuildKit are required. Publ
 | PostgreSQL       | internal postgres:5432          | Feature store + prediction log         |
 | Redis            | internal redis:6379          | Online feature cache                   |
 
+## One-command verified demo
+
+```bash
+bash scripts/demo.sh
+```
+
+The isolated synthetic demo starts the real Compose services, waits for the autonomous challenger cycle and reports why the champion was retained or promoted. It leaves the dashboards and registry running for inspection, pauses the simulator/monitor after the decision, and never automatically deletes existing volumes. See the [demo walkthrough, real Compose evidence and dashboard screenshot artifact](docs/demo.md). The [portable AWS/Azure/GCP infrastructure](infra/README.md) is optional Terraform/OpenTofu source; it has not been provisioned and the local demo needs no cloud resources.
+
 ## Quick Start
 
 ```bash
