@@ -6,7 +6,7 @@ A complete, self-contained model lifecycle system that runs with a single comman
 docker compose up --build
 ```
 
-No cloud account required. Docker Compose v2.17+ and BuildKit are required. Published ports bind to loopback; no external Traefik network is needed. This synthetic educational demo is not a production credit decision system.
+No cloud account required. Docker Compose v2.17+ and BuildKit are required. Published ports bind to loopback; no external Traefik network is needed. This synthetic educational demo is not a production credit decision system. **Known vulnerabilities remain, including a critical PostgreSQL-image helper finding. The [time-limited security baseline](docs/security-scanning.md#temporary-local-demo-baseline) accepts exact existing findings until 2027-01-29 UTC; a green policy check is not a clean scan. Local synthetic use only: do not deploy in cloud or expose publicly.**
 
 ---
 

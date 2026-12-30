@@ -58,7 +58,7 @@ while IFS=$'\t' read -r service image kind; do
             if [[ "$python_status" == 0 || "$python_status" == 1 ]]; then
                 audit_exit=$python_status
                 python_status=0
-                python3 scripts/security_gate.py pip-audit "$report_dir/$service-pip-audit.json" --scanner-exit "$audit_exit" \
+                python3 scripts/security_gate.py pip-audit "$report_dir/$service-pip-audit.json" --scanner-exit "$audit_exit" --baseline security-baseline.json --service "$service" --image "$image" \
                     | tee -a "$report_dir/$service-pip-audit.log" || python_status=$?
             fi
         else
@@ -82,7 +82,7 @@ while IFS=$'\t' read -r service image kind; do
             --output "/reports/$service-trivy.json" \
             > "$report_dir/$service-trivy.log" 2>&1 || container_status=$?
         if [[ "$container_status" == 0 ]]; then
-            python3 scripts/security_gate.py trivy "$report_dir/$service-trivy.json" \
+            python3 scripts/security_gate.py trivy "$report_dir/$service-trivy.json" --baseline security-baseline.json --service "$service" --image "$image" \
                 | tee -a "$report_dir/$service-trivy.log" || container_status=$?
         fi
     else

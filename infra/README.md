@@ -2,6 +2,8 @@
 
 **Source-only design. No cloud account, credential, plan, deployment, spend or provisioned resource is needed to validate this code. No cloud deployment has been performed.** The target is a teaching environment for synthetic data, not a production credit decision system. The default repository quick start still runs locally using Docker Compose; this directory is an optional future deployment path.
 
+**Security deployment hold:** The [temporary local-demo baseline](../docs/security-scanning.md#temporary-local-demo-baseline) records known unresolved vulnerabilities, including a critical PostgreSQL image helper finding. It does not authorize a cloud deployment, even with SSH-only application access. Keep this infrastructure source-only until remediation and review supersede the baseline.
+
 ## Architecture and tradeoffs
 
 All three independently selectable Terraform root modules reuse the same application:

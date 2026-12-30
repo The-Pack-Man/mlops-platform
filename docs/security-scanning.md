@@ -5,25 +5,15 @@ requests and manual dispatches. It builds the real Compose images, pulls the
 external service images and scans those local images without starting services
 or deploying resources.
 
-- **pip-audit 2.9.0** checks the fully resolved installed Python package inventory
-  for each locally built service independently. It reports all known advisories, including transitive dependencies, and blocks
-  advisories with a published fix (pip-audit is not severity-based).
-- **Trivy 0.74.0**, pinned to an immutable registry digest, checks OS and
-  language libraries in each Compose image archive. It reports all published severities, and the separate policy gate blocks
-  HIGH and CRITICAL findings with a published patched version.
-- Scanner errors, missing images and failed inventory extraction fail the job;
-  advisory reports and errors are retained for review. No ignored CVEs,
-  severity downgrades, ignore-unfixed option or blanket success overrides are
-  configured. Unfixed findings remain visible and must be reviewed for
-  exposure and compensating controls; they are not counted as a clean scan.
-  A future exception needs a narrow CVE/package/version scope,
-  documented evidence, owner and expiration before changing this workflow.
+- **pip-audit 2.9.0** checks the fully resolved installed Python inventory for each locally built service, including transitive dependencies. All advisories are targeted, including those without a published fix.
+- **Trivy 0.74.0**, pinned to an immutable registry digest, checks OS and language libraries in every Compose image archive. All severities are reported; HIGH and CRITICAL vulnerabilities are targeted, including those without a published fix.
+- The policy gate rejects all new or changed targeted findings relative to the temporary, explicitly approved local-demo baseline described below. It rejects invalid/missing/expired baselines and missing/malformed reports. Raw JSON reports are not altered; no ignored CVEs, severity downgrades, ignore-unfixed option or blanket success overrides are configured.
 - The reports identify the exact locally scanned image IDs and report package
   versions. The job requires read-only repository permissions, uses no
   deployment secrets, and does not expose Docker's socket to the scanner.
 - The artifact `dependency-and-image-security` contains a status table
   (`summary.tsv`), per-service Python inventories, JSON advisories and logs.
-  A nonzero policy exit means fixable targeted findings or a scanner/report error; inspect the logs and reports,
+  A nonzero policy exit means unapproved targeted findings, baseline expiration or a scanner/report error; inspect the logs and reports,
   rather than assuming the image is secure.
 
 Run the same workflow entry point locally with Docker Engine, Docker Compose v2
@@ -120,3 +110,21 @@ scanned all eleven updated images and retained an [artifact with 44 reports](htt
   removing bundled binaries or disabling findings. Do not deploy these
   builds as production; use the full reports to assess applicability and
   monitor upstream fixed images.
+
+## Temporary local-demo baseline
+
+The owner explicitly approved a temporary risk baseline on **2026-12-30 UTC** to publish this educational portfolio, not to assert that it is remediated. The exception expires at **00:00 UTC on 2027-01-29** (30 days); expiration fails the security job. Maintainer **The-Pack-Man** owns review and removal. The [source audit run](https://github.com/The-Pack-Man/mlops-platform/actions/runs/52679354865) at commit `1cde7cb20cfab6424df7c2b56aa335a893454c25` retained the [original 44-file artifact](https://github.com/The-Pack-Man/mlops-platform/actions/runs/52679354865/artifacts/18210563171) (seven-day retention). The tracked machine-readable `security-baseline.json` preserves the exact targeted fingerprints of that scan permanently in repository history.
+
+| Service(s) | Python total / fixable | Trivy HIGH/CRITICAL total / fixable |
+|---|---:|---:|
+| base, data_simulator, mlflow, monitoring, retraining, serving, training (each) | 1 / 0 | 70 / 1 |
+| Grafana | n/a | 98 / 98 |
+| Prometheus | n/a | 12 / 12 |
+| PostgreSQL | n/a | 33 / 33 |
+| Redis | n/a | 9 / 9 |
+
+Counts are per-image entries, not distinct CVEs. Python's installed setuptools is 84.1.0 but Trivy still detects 70.3.0 (CVE-2025-47273) after the Python 3.12 migration; the older package's origin remains unverified. Pillow 13.0.0 (GHSA-rr9w-vmjp-9cg9) remains without a fix. PostgreSQL's helper `usr/local/bin/gosu` includes **CRITICAL CVE-2025-68121**, Go stdlib v1.24.6, with published Go fixes 1.24.13, 1.25.7 and 1.26.0-rc.3; no compatible rebuilt helper/vendor image has been verified. This is a known unresolved vulnerability, not a finding dismissed as unreachable. The additional vendor image findings are recorded in full; patched source dependencies do not necessarily imply a vetted patched vendor build.
+
+Each exact baseline row is scoped by Compose service and image reference; it includes scanner-specific target/location, class/type, advisory ID, affected package and version, package path and PURL if provided, severity, fixed version(s), and status. Matching is count-aware, with no wildcards or automatic baseline generation. A new advisory (including an unfixed Python or HIGH/CRITICAL container advisory), any fingerprint change including severity/version/fix, or extra copy blocks. Lower-severity container findings remain visible but are not gate targets. Existing matches and absent rows are recorded in logs; the raw scanner reports are preserved. A passing policy means no unapproved targeted regression on the date of scanning, **not that vulnerabilities have been fixed**.
+
+Only local synthetic data and loopback-bound services are in scope. Do not publicly expose or run in a cloud environment under this acceptance. The maintainer must review at least weekly, and before expiration: inspect the full fresh artifact, check vendor release/security updates and patched package availability, validate candidate fixes with the full Compose lifecycle and migration tests, and remove absent fingerprints. No automatic renewal or new findings are accepted by CI; a changed or expired baseline requires explicit maintainer review and a separately documented decision. Treat the critical helper finding as a priority. Do not use this baseline as approval for production or handling sensitive input.
