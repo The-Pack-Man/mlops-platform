@@ -27,7 +27,14 @@ def main():
             identity = context.request.get(BASE + "/api/user")
             if not identity.ok or identity.json().get("login") != "admin":
                 raise RuntimeError(f"Grafana session verification failed: HTTP {identity.status}")
-            # Verify real Prometheus source metrics exist before displaying them.\n            for expression in ["sum(loan_prediction_requests_total)", "loan_model_version"]:\n                metric = context.request.get("http://127.0.0.1:9090/api/v1/query",\n                                             params={"query": expression})\n                rows = metric.json().get("data", {}).get("result", [])\n                if not metric.ok or not rows or float(rows[0]["value"][1]) <= 0:\n                    raise RuntimeError(f"Missing nonzero Prometheus metric: {expression}")\n            page.goto(BASE + "/d/mlops-model-health/model-health?from=now-15m&to=now",
+            # Verify real Prometheus source metrics exist before displaying them.
+            for expression in ["sum(loan_prediction_requests_total)", "loan_model_version"]:
+                metric = context.request.get("http://127.0.0.1:9090/api/v1/query",
+                                             params={"query": expression})
+                rows = metric.json().get("data", {}).get("result", [])
+                if not metric.ok or not rows or float(rows[0]["value"][1]) <= 0:
+                    raise RuntimeError(f"Missing nonzero Prometheus metric: {expression}")
+            page.goto(BASE + "/d/mlops-model-health/model-health?from=now-15m&to=now",
                       wait_until="domcontentloaded")
             page.get_by_text("Total Predictions", exact=True).first.wait_for(timeout=60000)
             page.get_by_text("Current Model Version", exact=True).first.wait_for(timeout=60000)
