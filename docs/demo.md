@@ -65,3 +65,26 @@ synthetic portfolio evidence, not production performance; the default stack
 is not a hardened credit decision service. Dataset timing means exact cohort
 sizes and metrics can vary between real-time Compose runs. The clean guardrails
 remain frozen, and selection and confirmation drift rows are separate.
+
+## Preserved dashboard screenshot (real CI evidence)
+
+The image below was captured directly from the running Grafana instance in
+[GitHub Actions run 52670192934](https://github.com/The-Pack-Man/mlops-platform/actions/runs/52670192934)
+at review commit `41cf827d42d9c6c2dede671867fa23bdc774a9e7`. It is preserved
+here so it remains available after temporary CI artifacts expire. The
+[original diagnostics artifact](https://github.com/The-Pack-Man/mlops-platform/actions/runs/52670192934/artifacts/18207796148)
+contains the screenshot, decision JSON, logs and stack status.
+
+![Real Grafana dashboard from the successful synthetic Compose demo](images/grafana-model-health.png)
+
+This actual screen recorded 17 synthetic API requests, current model version
+1, and a Prometheus histogram p99 of 4.95 ms. This is a single short demo
+sample, not a production load or latency benchmark. The same run used 553
+drifted selection records (100 positive) and 552 separate reserved
+confirmation records (107 positive), alongside 640 fixed clean records in
+each cohort. The shallow challenger reduced selection Brier loss from
+0.168425 to 0.152566, a gain of 0.015859 (paired 95% CI 0.008562 to 0.023962),
+but failed AUC and false-positive-rate guardrails. No candidate qualified for
+independent confirmation; the old champion remained in Production. The
+actual one-command demo and dashboard capture succeeded, and the CI runner
+tore down the ephemeral stack.
