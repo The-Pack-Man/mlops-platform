@@ -2,7 +2,7 @@ name: Docker Compose smoke
 on: [push, pull_request]
 jobs:
   compose-smoke:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # Playwright 1.51 supports this runner OS
     timeout-minutes: 25
     env:
       COMPOSE_FILE: docker-compose.yml:tests/compose.smoke.yml
