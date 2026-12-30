@@ -1,0 +1,76 @@
+#!/bin/bash
+# No credentials in instance metadata: secrets are generated locally thereafter.
+set -euo pipefail
+umask 077
+export DEBIAN_FRONTEND=noninteractive
+COMMIT='${repo_commit}'
+BASE=/opt/mlops
+WORKDIR=/opt/mlops/platform
+install -d -m 0700 "$BASE" "$WORKDIR"
+
+timeout 600 apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=60 update -q
+timeout 900 apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=60 install -y ca-certificates curl git openssl
+install -m 0755 -d /etc/apt/keyrings
+curl --fail --silent --show-error --location --connect-timeout 20 --max-time 120 https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+chmod a+r /etc/apt/keyrings/docker.asc
+. /etc/os-release
+printf 'deb [arch=%s signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu %s stable\n' "$(dpkg --print-architecture)" "$VERSION_CODENAME" > /etc/apt/sources.list.d/docker.list
+chmod 0644 /etc/apt/sources.list.d/docker.list
+timeout 600 apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=60 update -q
+timeout 900 apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=60 install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+systemctl enable --now docker.service
+
+# Only SSH public-key authentication; no root or password login.
+install -d -m 0755 /etc/ssh/sshd_config.d
+printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin no\n' > /etc/ssh/sshd_config.d/00-mlops-demo.conf
+chmod 0644 /etc/ssh/sshd_config.d/00-mlops-demo.conf
+/usr/sbin/sshd -t
+systemctl reload ssh.service
+
+if [ ! -d "$WORKDIR/.git" ]; then
+  git -C "$WORKDIR" init
+  git -C "$WORKDIR" remote add origin https://github.com/The-Pack-Man/mlops-platform.git
+fi
+if current=$(git -C "$WORKDIR" rev-parse --verify HEAD 2>/dev/null); then
+  if [ "$current" != "$COMMIT" ]; then
+    echo 'Existing checkout has a different commit; refusing to overwrite live data.' >&2
+    exit 1
+  fi
+else
+  timeout 180 git -C "$WORKDIR" fetch --depth 1 origin "$COMMIT"
+  git -C "$WORKDIR" checkout --detach FETCH_HEAD
+  test "$(git -C "$WORKDIR" rev-parse HEAD)" = "$COMMIT"
+fi
+test -f "$WORKDIR/infra/compose.cloud.yml"
+
+# Hex strings avoid URL and Compose escaping issues in the PostgreSQL URI.
+# Never reset these if containers/volumes already exist.
+if [ ! -s "$BASE/demo.env" ]; then
+  tmp=$(mktemp "$BASE/.demo.env.XXXXXX")
+  chmod 0600 "$tmp"
+  printf 'MLOPS_POSTGRES_PASSWORD=%s\nMLOPS_GRAFANA_PASSWORD=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > "$tmp"
+  mv "$tmp" "$BASE/demo.env"
+fi
+chmod 0600 "$BASE/demo.env"
+
+cat > /etc/systemd/system/mlops-demo.service <<'UNIT'
+[Unit]
+Description=Local-only synthetic MLOps Docker Compose stack
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/mlops/platform
+ExecStart=/usr/bin/docker compose --env-file /opt/mlops/demo.env -f docker-compose.yml -f infra/compose.cloud.yml up -d --build
+ExecStop=/usr/bin/docker compose --env-file /opt/mlops/demo.env -f docker-compose.yml -f infra/compose.cloud.yml stop
+TimeoutStartSec=30min
+TimeoutStopSec=120
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now mlops-demo.service

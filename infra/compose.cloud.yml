@@ -1,0 +1,32 @@
+# Overlay only for a fresh cloud guest; base Compose loopback ports are retained.
+# No credentials are supplied in Terraform variables or instance metadata.
+x-db-password: &db-password
+  POSTGRES_PASSWORD: ${MLOPS_POSTGRES_PASSWORD:?Set guest-local database password}
+services:
+  postgres:
+    environment: *db-password
+  data_simulator:
+    environment: *db-password
+  training:
+    environment: *db-password
+  serving:
+    environment: *db-password
+  retraining:
+    environment: *db-password
+  monitoring:
+    environment: *db-password
+  mlflow:
+    command:
+      - mlflow
+      - server
+      - --backend-store-uri
+      - postgresql://mlops:${MLOPS_POSTGRES_PASSWORD:?Set guest-local database password}@postgres:5432/mlops
+      - --default-artifact-root
+      - /mlflow/artifacts
+      - --host
+      - 0.0.0.0
+      - --port
+      - '5000'
+  grafana:
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${MLOPS_GRAFANA_PASSWORD:?Set guest-local Grafana password}

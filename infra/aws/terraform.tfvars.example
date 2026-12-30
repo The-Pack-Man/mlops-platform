@@ -1,0 +1,5 @@
+# Copy to terraform.tfvars and change these examples before a future, explicitly authorized plan.
+# Never add credentials or real private key paths to version control.
+admin_cidr = "192.0.2.10/32"  # documentation-only address; replace with your real public IPv4
+ssh_public_key_path = "~/.ssh/id_ed25519.pub"
+repo_commit = "0000000000000000000000000000000000000000"  # replace with reviewed commit SHA
