@@ -40,3 +40,53 @@ The scanner database refreshes against upstream feeds. Results vary over time
 and with mutable upstream image/dependency versions. A pass provides a dated
 known-vulnerability check, not a guarantee against undisclosed vulnerabilities.
 No cloud resources are required.
+
+## Initial audit (2026-12-30 UTC)
+
+[GitHub Actions run 52665774265](https://github.com/The-Pack-Man/mlops-platform/actions/runs/52665774265)
+built all seven application images, pulled all four upstream runtime images,
+and completed both scanners. Its gate **failed on findings**, not on a tool or
+build error. The [44-file report artifact](https://github.com/The-Pack-Man/mlops-platform/actions/runs/52665774265/artifacts/18205088325)
+records exact installed package versions, image IDs, advisory IDs and fixes
+(artifact expires 2027-01-06).
+
+| Image | pip-audit total / fixable | Trivy total / HIGH or CRITICAL / fixable HIGH or CRITICAL |
+|---|---:|---:|
+| base, data simulator, monitoring, training (each) | 56 / 42 | 471 / 107 / 27 |
+| MLflow | 54 / 40 | 469 / 107 / 27 |
+| retraining and serving (each) | 67 / 49 | 482 / 113 / 30 |
+| Grafana | n/a | 448 / 164 / 163 |
+| Prometheus | n/a | 321 / 139 / 133 |
+| PostgreSQL | n/a | 79 / 33 / 33 |
+| Redis | n/a | 43 / 13 / 13 |
+
+Counts are per-image findings, not unique vulnerabilities across the stack;
+inherited libraries are repeated. In each base-derived Python image,
+`requests==2.32.3` was affected by PYSEC-2026-1872 and PYSEC-2026-2275.
+The initial base image used pip 24.0, with six published fixes
+(PYSEC-2026-196, -1795, -1796, -2875, -2876, -3721).
+Candidate narrow remediation pins requests 2.33.0 and pip 26.3.1. Individual
+package audits found no known advisories at these updated versions; integration
+CI must rebuild and verify the resulting images.
+
+Remaining blocker examples from the original reports:
+
+- MLflow 2.13.2 has 42 Python advisories (29 with published fixes) and its
+  current version also constrains protobuf and PyArrow below fixed versions.
+  Moving to a modern MLflow release requires testing model registration and
+  deployment lifecycle changes, including deprecated registry-stage APIs.
+- FastAPI 0.111.0 pins Starlette 0.37.2 (seven fixable advisories in serving and
+  retraining). Upgrading to a compatible modern framework requires lifecycle
+  and API validation; setuptools is currently capped for MLflow's deprecated
+  pkg_resources dependency.
+- Grafana 10.4 and Prometheus 2.51 are old release lines; replacing them with
+  supported major releases needs a dashboard, provisioning and scrape
+  compatibility test. Freshly pulled PostgreSQL 15 and Redis 7 images also
+  contained findings, so a simple refresh does not demonstrate remediation.
+- Some advisories have no published fix (for example Pillow and orjson in the
+  audited images); those remain reported even when not part of the fixable gate.
+
+The existing demo binds exposed web ports to loopback, but this limits access
+rather than eliminating vulnerabilities in software and its inputs. The stack
+is for local educational use and is **not production-security-ready**. Do not
+deploy publicly or merge on the assumption that scanning equals remediation.

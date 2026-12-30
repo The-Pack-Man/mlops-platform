@@ -1,5 +1,8 @@
 FROM python:3.11-slim
 
+# Pin a patched installer; keep MLflow runtime dependencies independently constrained.
+RUN python -m pip install --no-cache-dir --upgrade pip==26.3.1
+
 RUN apt-get update && apt-get install -y --no-install-recommends curl && \
     rm -rf /var/lib/apt/lists/*
 
@@ -14,6 +17,6 @@ RUN pip install --no-cache-dir \
     psycopg2-binary==2.9.9 \
     boto3==1.34.131 \
     redis==5.0.4 \
-    requests==2.32.3
+    requests==2.33.0
 
 WORKDIR /app
