@@ -1,4 +1,4 @@
-FROM mlops-base:latest
+FROM mlops-base
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY . .

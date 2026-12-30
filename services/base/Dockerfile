@@ -5,6 +5,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl && \
 
 # Install the heavy shared deps once
 RUN pip install --no-cache-dir \
+    "setuptools<81" "sqlalchemy<2.1" \
     mlflow==2.13.2 \
     scikit-learn==1.5.0 \
     xgboost==2.0.3 \

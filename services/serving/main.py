@@ -107,12 +107,11 @@ def get_redis():
 def load_model(stage: str = MODEL_STAGE) -> tuple:
     mlflow.set_tracking_uri(MLFLOW_URI)
     client = MlflowClient(MLFLOW_URI)
-    model_uri = f"models:/{MODEL_NAME}/{stage}"
-    log.info("Loading model from %s …", model_uri)
-    # Load as native sklearn pipeline so predict_proba is available
-    model = mlflow.sklearn.load_model(model_uri)
     versions = client.get_latest_versions(MODEL_NAME, stages=[stage])
-    version = versions[0].version if versions else "unknown"
+    if not versions:
+        raise ValueError(f"No model in stage {stage}")
+    version = str(versions[0].version)
+    model = mlflow.sklearn.load_model(f"models:/{MODEL_NAME}/{version}")
     log.info("Loaded model version %s from stage %s", version, stage)
     return model, version
 

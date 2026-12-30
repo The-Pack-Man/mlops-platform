@@ -15,7 +15,6 @@ import numpy as np
 import pandas as pd
 import psycopg2
 from mlflow import MlflowClient
-from sklearn.model_selection import train_test_split
 from sklearn.metrics import (
     roc_auc_score, accuracy_score, f1_score, precision_score, recall_score
 )
@@ -40,6 +39,7 @@ MIN_ROWS    = int(os.getenv("MIN_ROWS", "200"))
 FEATURES = ["age", "income", "loan_amount", "credit_score",
             "employment_years", "debt_to_income"]
 TARGET   = "default_label"
+HOLDOUT_PROTOCOL = "id_mod5_train234_select1_confirm0_v2"
 
 
 # ── data loading ──────────────────────────────────────────────────────────────
@@ -50,7 +50,7 @@ def load_data(use_drift_only: bool = False) -> pd.DataFrame:
     )
     where = "WHERE drift_injected = TRUE" if use_drift_only else ""
     df = pd.read_sql(
-        f"SELECT {', '.join(FEATURES + [TARGET])} FROM loan_features {where} ORDER BY id",
+        f"SELECT id, drift_injected, {', '.join(FEATURES + [TARGET])} FROM loan_features {where} ORDER BY id",
         conn
     )
     conn.close()
@@ -76,29 +76,9 @@ def build_pipeline(params: dict) -> Pipeline:
 
 
 # ── MLflow helpers ────────────────────────────────────────────────────────────
-def get_champion_auc(client: MlflowClient, model_name: str) -> float:
-    """Return ROC-AUC of the current Production model, or 0.0 if none."""
-    try:
-        prod_versions = client.get_latest_versions(model_name, stages=["Production"])
-        if not prod_versions:
-            return 0.0
-        run_id = prod_versions[0].run_id
-        run = client.get_run(run_id)
-        return float(run.data.metrics.get("test_roc_auc", 0.0))
-    except Exception:
-        return 0.0
-
-
 def promote_model(client: MlflowClient, model_name: str, version: str):
     """Archive current Production, promote new version."""
-    prod_versions = client.get_latest_versions(model_name, stages=["Production"])
-    for v in prod_versions:
-        client.transition_model_version_stage(
-            name=model_name, version=v.version, stage="Archived"
-        )
-    client.transition_model_version_stage(
-        name=model_name, version=version, stage="Production"
-    )
+    client.transition_model_version_stage(name=model_name, version=version, stage="Production", archive_existing_versions=True)
     log.info("Promoted version %s to Production.", version)
 
 
@@ -111,12 +91,12 @@ def train(use_drift_data: bool = False, retrain_trigger: bool = False):
         return False
 
     log.info("Loaded %d rows for training.", len(df))
-    X = df[FEATURES].values
-    y = df[TARGET].values
-
-    X_train, X_test, y_train, y_test = train_test_split(
-        X, y, test_size=0.20, random_state=42, stratify=y
-    )
+    buckets = df["id"] % 5
+    fit, test = df.loc[buckets >= 2], df.loc[buckets == 0]
+    X_train, X_test = fit[FEATURES].values, test[FEATURES].values
+    y_train, y_test = fit[TARGET].values, test[TARGET].values
+    if len(set(y_train)) < 2 or len(set(y_test)) < 2:
+        raise ValueError("Both classes required in train and heldout partitions")
 
     neg, pos = (y_train == 0).sum(), (y_train == 1).sum()
     scale_pos_weight = neg / pos if pos > 0 else 1.0
@@ -132,6 +112,11 @@ def train(use_drift_data: bool = False, retrain_trigger: bool = False):
 
     mlflow.set_tracking_uri(MLFLOW_URI)
     mlflow.set_experiment("loan_default")
+    client = MlflowClient(MLFLOW_URI)
+    if client.search_registered_models(filter_string=f"name = '{MODEL_NAME}'") and client.get_latest_versions(MODEL_NAME, stages=["Production"]):
+        log.info("Initial training skipped: use retraining to compare against existing champion.")
+        return True
+    clean_max = int(df.loc[~df["drift_injected"], "id"].max())
 
     with mlflow.start_run() as run:
         run_id = run.info.run_id
@@ -139,6 +124,7 @@ def train(use_drift_data: bool = False, retrain_trigger: bool = False):
         mlflow.log_param("train_rows", len(X_train))
         mlflow.log_param("test_rows", len(X_test))
         mlflow.log_param("retrain_trigger", retrain_trigger)
+        mlflow.log_param("holdout_protocol", HOLDOUT_PROTOCOL)
 
         pipeline = build_pipeline(params)
         pipeline.fit(X_train, y_train)
@@ -172,25 +158,11 @@ def train(use_drift_data: bool = False, retrain_trigger: bool = False):
 
     # Get the version we just registered
     all_versions = client.search_model_versions(f"name='{MODEL_NAME}'")
-    new_version = max(all_versions, key=lambda v: int(v.version))
-
-    champion_auc = get_champion_auc(client, MODEL_NAME)
-    new_auc      = metrics["test_roc_auc"]
-
-    log.info("Champion AUC=%.4f | New model AUC=%.4f", champion_auc, new_auc)
-
-    if new_auc > champion_auc:
-        # First transition to Staging
-        client.transition_model_version_stage(
-            name=MODEL_NAME, version=new_version.version, stage="Staging"
-        )
-        promote_model(client, MODEL_NAME, new_version.version)
-        log.info("New champion promoted. AUC improved %.4f → %.4f", champion_auc, new_auc)
-    else:
-        client.transition_model_version_stage(
-            name=MODEL_NAME, version=new_version.version, stage="Staging"
-        )
-        log.info("New model did not beat champion; moved to Staging only.")
+    new_version = max((v for v in all_versions if v.run_id == run_id), key=lambda v: int(v.version))
+    client.set_model_version_tag(MODEL_NAME, new_version.version, "holdout_protocol", HOLDOUT_PROTOCOL)
+    client.set_model_version_tag(MODEL_NAME, new_version.version, "clean_guardrail_max_id", str(clean_max))
+    client.set_model_version_tag(MODEL_NAME, new_version.version, "evaluated_drift_max_id", str(int(df["id"].max())))
+    promote_model(client, MODEL_NAME, new_version.version)
 
     return True
 

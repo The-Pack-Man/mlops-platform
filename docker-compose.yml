@@ -65,16 +65,9 @@ services:
     volumes:
       - mlflow_artifacts:/mlflow/artifacts
     ports:
-      - "5000:5000"
+      - "127.0.0.1:5000:5000"
     networks:
       - internal
-      - traefik_public
-    labels:
-      - traefik.enable=true
-      - traefik.http.routers.mlflow.rule=Host(`mlflow.localhost`)
-      - traefik.http.routers.mlflow.priority=100
-      - traefik.http.services.mlflow.loadbalancer.server.port=5000
-      - traefik.docker.network=traefik_public
     healthcheck:
       test: ["CMD", "curl", "-sf", "http://localhost:5000/health"]
       interval: 10s
@@ -85,7 +78,10 @@ services:
 
   # ── data simulator ───────────────────────────────────────────────────────────
   data_simulator:
-    build: ./services/data_simulator
+    build:
+      context: ./services/data_simulator
+      additional_contexts:
+        mlops-base: service:base
     depends_on:
       base:
         condition: service_completed_successfully
@@ -95,16 +91,19 @@ services:
         condition: service_healthy
     environment:
       <<: [*pg-env, *redis-env]
-      SEED_ROWS: "500"
+      SEED_ROWS: "3000"
       DRIFT_START_AFTER: "200"
-      INTERVAL_SECONDS: "2"
+      INTERVAL_SECONDS: "0.25"
     networks:
       - internal
     restart: unless-stopped
 
   # ── initial training (one-shot) ───────────────────────────────────────────────
   training:
-    build: ./services/training
+    build:
+      context: ./services/training
+      additional_contexts:
+        mlops-base: service:base
     depends_on:
       base:
         condition: service_completed_successfully
@@ -115,7 +114,7 @@ services:
     environment:
       <<: [*pg-env, *mlflow-env]
       MODEL_NAME: loan_default_model
-      MIN_ROWS: "200"
+      MIN_ROWS: "3000"
     volumes:
       - mlflow_artifacts:/mlflow/artifacts
     networks:
@@ -124,7 +123,10 @@ services:
 
   # ── serving (FastAPI inference API) ──────────────────────────────────────────
   serving:
-    build: ./services/serving
+    build:
+      context: ./services/serving
+      additional_contexts:
+        mlops-base: service:base
     depends_on:
       base:
         condition: service_completed_successfully
@@ -134,6 +136,8 @@ services:
         condition: service_healthy
       mlflow:
         condition: service_healthy
+      training:
+        condition: service_completed_successfully
     environment:
       <<: [*pg-env, *mlflow-env, *redis-env]
       MODEL_NAME: loan_default_model
@@ -141,16 +145,9 @@ services:
     volumes:
       - mlflow_artifacts:/mlflow/artifacts
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     networks:
       - internal
-      - traefik_public
-    labels:
-      - traefik.enable=true
-      - traefik.http.routers.serving.rule=Host(`loans.localhost`)
-      - traefik.http.routers.serving.priority=100
-      - traefik.http.services.serving.loadbalancer.server.port=8000
-      - traefik.docker.network=traefik_public
     healthcheck:
       test: ["CMD", "curl", "-sf", "http://localhost:8000/health"]
       interval: 10s
@@ -161,7 +158,11 @@ services:
 
   # ── retraining service ────────────────────────────────────────────────────────
   retraining:
-    build: ./services/retraining
+    build:
+      context: ./services/retraining
+      additional_contexts:
+        mlops-base: service:base
+        experiment_support: ./experiments
     depends_on:
       base:
         condition: service_completed_successfully
@@ -169,6 +170,8 @@ services:
         condition: service_healthy
       mlflow:
         condition: service_healthy
+      training:
+        condition: service_completed_successfully
     environment:
       <<: [*pg-env, *mlflow-env]
       MODEL_NAME: loan_default_model
@@ -176,7 +179,7 @@ services:
     volumes:
       - mlflow_artifacts:/mlflow/artifacts
     ports:
-      - "8001:8001"
+      - "127.0.0.1:8001:8001"
     networks:
       - internal
     healthcheck:
@@ -189,7 +192,10 @@ services:
 
   # ── monitoring / drift detection ──────────────────────────────────────────────
   monitoring:
-    build: ./services/monitoring
+    build:
+      context: ./services/monitoring
+      additional_contexts:
+        mlops-base: service:base
     depends_on:
       base:
         condition: service_completed_successfully
@@ -202,7 +208,7 @@ services:
       DRIFT_THRESHOLD: "0.15"
       RETRAINING_TRIGGER_URL: http://retraining:8001/retrain
       CHECK_INTERVAL_MIN: "2"
-      RETRAIN_COOLDOWN_MIN: "5"
+      RETRAIN_COOLDOWN_MIN: "2"
       REF_ROWS: "500"
       CURRENT_ROWS: "300"
     volumes:
@@ -218,7 +224,7 @@ services:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus_data:/prometheus
     ports:
-      - "9090:9090"
+      - "127.0.0.1:9090:9090"
     networks:
       - internal
     restart: unless-stopped
@@ -229,24 +235,16 @@ services:
     depends_on:
       - prometheus
     environment:
-      GF_AUTH_ANONYMOUS_ENABLED: "true"
-      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
       GF_SECURITY_ADMIN_PASSWORD: mlops
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
       - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
       - grafana_data:/var/lib/grafana
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     networks:
       - internal
-      - traefik_public
-    labels:
-      - traefik.enable=true
-      - traefik.http.routers.grafana.rule=Host(`grafana.localhost`)
-      - traefik.http.routers.grafana.priority=100
-      - traefik.http.services.grafana.loadbalancer.server.port=3000
-      - traefik.docker.network=traefik_public
     restart: unless-stopped
 
 # ── named volumes ─────────────────────────────────────────────────────────────
@@ -262,5 +260,3 @@ volumes:
 networks:
   internal:
     driver: bridge
-  traefik_public:
-    external: true   # created by the shared Traefik stack

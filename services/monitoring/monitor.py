@@ -132,6 +132,9 @@ def run_drift_check():
                 )
                 try:
                     resp = requests.post(RETRAIN_URL, timeout=10)
+                    resp.raise_for_status()
+                    if resp.json().get("status") not in {"triggered", "already_running"}:
+                        raise ValueError("Unexpected retraining response")
                     log.info("Retraining trigger response: %s", resp.status_code)
                     _last_retrain_triggered = time.time()
                 except Exception as e:
