@@ -88,3 +88,74 @@ def test_lifecycle(tmp_path,monkeypatch):
     assert next_ev["reason"]=="insufficient_fresh_holdout"
     assert next_ev["cohorts"]["confirmation"]["drift"]["rows"]==0
     assert len(reg.search_model_versions(f"name='{train.MODEL_NAME}'"))==4
+
+
+def test_confirmation_routing_and_promotion_controlled(monkeypatch):
+    """Orchestration branch test: controlled metric fixtures, not measured model evidence."""
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+    import itertools
+    clean=synthetic_rows(3000)
+    drift=synthetic_rows(1500,3001,True,43)
+    df=pd.concat([clean,drift],ignore_index=True)
+    for confirmation_passes in [True,False]:
+        reg=MagicMock()
+        v1=SimpleNamespace(version="1",run_id="baseline",tags={"holdout_protocol":retrain.HOLDOUT_PROTOCOL,"clean_guardrail_max_id":"3000","evaluated_drift_max_id":"3000"})
+        versions=[v1]
+        reg.get_latest_versions.return_value=[v1]
+        reg.get_model_version.return_value=v1
+        reg.search_model_versions.side_effect=lambda *_:list(versions)
+        monkeypatch.setattr(retrain,"MlflowClient",lambda *_:reg)
+        monkeypatch.setattr(retrain,"get_cohorts",lambda *_:("1",3000,3000,{
+            "selection":{"clean":clean[clean.id%5==1],"drift":drift[drift.id%5==1]},
+            "confirmation":{"clean":clean[clean.id%5==0],"drift":drift[drift.id%5==0]}}))
+        monkeypatch.setattr(retrain,"get_pg",lambda:MagicMock())
+        monkeypatch.setattr(retrain.pd,"read_sql",lambda *_:df)
+        monkeypatch.setattr(retrain.mlflow,"set_tracking_uri",Mock())
+        monkeypatch.setattr(retrain.mlflow,"set_experiment",Mock())
+        monkeypatch.setattr(retrain.mlflow,"log_metric",Mock())
+        monkeypatch.setattr(retrain.mlflow,"log_param",Mock())
+        monkeypatch.setattr(retrain.mlflow,"log_params",Mock())
+        monkeypatch.setattr(retrain.mlflow,"log_dict",Mock())
+        monkeypatch.setattr(retrain.mlflow.sklearn,"load_model",Mock(return_value=object()))
+        run_counter=itertools.count(1); run_stack=[]
+        @contextmanager
+        def start_run(**kwargs):
+            run_id=str(next(run_counter));run_stack.append(run_id)
+            try: yield SimpleNamespace(info=SimpleNamespace(run_id=run_id))
+            finally: run_stack.pop()
+        monkeypatch.setattr(retrain.mlflow,"start_run",start_run)
+        def log_model(*args,**kwargs):
+            versions.append(SimpleNamespace(version=str(len(versions)+1),run_id=run_stack[-1],tags={}))
+        monkeypatch.setattr(retrain.mlflow.sklearn,"log_model",log_model)
+        fit_models=[]
+        def pipeline(*args,**kwargs):
+            model=MagicMock();fit_models.append(model);return model
+        monkeypatch.setattr(retrain,"Pipeline",pipeline)
+        evaluated=[]
+        def metric_fixture(rows,old,new,seed):
+            buckets=set(rows.id%5);assert len(buckets)==1
+            bucket=next(iter(buckets));evaluated.append((bucket,id(new),seed))
+            # Deterministic controlled metric table, not derived from the model/data.
+            # All selection candidates pass, but the first has larger Brier improvement.
+            gain=.03 if bucket==1 and new is fit_models[0] else .02
+            if bucket==0 and not confirmation_passes: gain=-.02
+            metrics={}
+            for name in ["brier","roc_auc","recall_at_0.15","false_positive_rate_at_0.15"]:
+                delta=gain if name=="brier" else .03
+                metrics[name]={"old":.2,"new":.2,"improvement":delta,"ci95_lower":delta-.005,"ci95_upper":delta+.005}
+            return metrics
+        monkeypatch.setattr(retrain,"evaluate",metric_fixture)
+        import requests
+        monkeypatch.setattr(requests,"post",Mock(return_value=MagicMock()))
+        retrain.do_retrain()
+        result=retrain.get_status()["result"]
+        assert result["selection"]["selected"]=="original_weighted"
+        assert result["finalist"]=="original_weighted"
+        assert len([x for x in evaluated if x[0]==1])==6
+        confirm=[x for x in evaluated if x[0]==0]
+        assert len(confirm)==2 and {x[1] for x in confirm}=={id(fit_models[0])}
+        promotions=[c for c in reg.transition_model_version_stage.call_args_list if c.kwargs.get("stage")=="Production"]
+        assert result["promoted"] is confirmation_passes
+        assert len(promotions)==int(confirmation_passes)
+        if confirmation_passes: assert promotions[0].kwargs["version"]=="2"
