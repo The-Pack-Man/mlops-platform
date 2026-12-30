@@ -11,10 +11,15 @@ def main():
     target = Path("smoke-logs/grafana-model-health.png")
     target.parent.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
+        browser = p.chromium.launch(headless=True, args=["--no-proxy-server"])
         context = browser.new_context(viewport={"width": 1600, "height": 1000},
                                       device_scale_factor=1)
         page = context.new_page()
+        page.on("pageerror", lambda error: print(f"Grafana browser error: {error}"))
+        page.on("requestfailed", lambda req: print(f"Grafana local request failed: {req.url.split('?')[0]} {req.failure}")
+                if req.url.startswith(BASE) else None)
+        page.on("response", lambda res: print(f"Grafana local HTTP {res.status}: {res.url.split('?')[0]}")
+                if res.url.startswith(BASE) and res.status >= 400 else None)
         try:
             # Use Grafana's actual local login route instead of fragile form selectors.
             # Cookie state is shared with the page via BrowserContext.request.

@@ -24,3 +24,8 @@ services:
       OPENBLAS_NUM_THREADS: "2"
       EVIDENTLY_DISABLE_TELEMETRY: "1"
       DO_NOT_TRACK: "1"
+  grafana:
+    environment:
+      GF_SERVER_DOMAIN: "127.0.0.1"
+      GF_SERVER_ROOT_URL: "http://127.0.0.1:3000/"
+      GF_SERVER_ROUTER_LOGGING: "true"
