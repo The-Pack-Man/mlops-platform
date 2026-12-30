@@ -12,22 +12,36 @@ def main():
     target.parent.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
-        page = browser.new_page(viewport={"width": 1600, "height": 1000},
-                                device_scale_factor=1)
-        page.goto(BASE + "/login", wait_until="domcontentloaded")
-        page.locator("input[name=user]").fill("admin")
-        # Compose's fixed local-only demo credential; not a real secret.
-        page.locator("input[name=password]").fill(os.getenv("GF_SECURITY_ADMIN_PASSWORD", "mlops"))
-        page.locator("button[type=submit]").click()
-        page.wait_for_url(lambda url: "/login" not in url, timeout=30000)
-        page.goto(BASE + "/d/mlops-model-health/model-health?from=now-15m&to=now",
-                  wait_until="domcontentloaded")
-        page.get_by_text("Total Predictions", exact=True).first.wait_for(timeout=45000)
-        page.get_by_text("Current Model Version", exact=True).first.wait_for(timeout=45000)
-        # Allow real Prometheus scrapes and Grafana panels to render before capture.
-        page.wait_for_timeout(20000)
-        page.screenshot(path=str(target), full_page=True)
-        browser.close()
+        context = browser.new_context(viewport={"width": 1600, "height": 1000},
+                                      device_scale_factor=1)
+        page = context.new_page()
+        try:
+            # Use Grafana's actual local login route instead of fragile form selectors.
+            # Cookie state is shared with the page via BrowserContext.request.
+            password = os.getenv("GF_SECURITY_ADMIN_PASSWORD", "mlops")
+            response = context.request.post(BASE + "/login",
+                data={"user": "admin", "password": password},
+                headers={"Origin": BASE, "Referer": BASE + "/login"})
+            if not response.ok:
+                raise RuntimeError(f"Grafana login returned HTTP {response.status}")
+            identity = context.request.get(BASE + "/api/user")
+            if not identity.ok or identity.json().get("login") != "admin":
+                raise RuntimeError(f"Grafana session verification failed: HTTP {identity.status}")
+            # Verify real Prometheus source metrics exist before displaying them.\n            for expression in ["sum(loan_prediction_requests_total)", "loan_model_version"]:\n                metric = context.request.get("http://127.0.0.1:9090/api/v1/query",\n                                             params={"query": expression})\n                rows = metric.json().get("data", {}).get("result", [])\n                if not metric.ok or not rows or float(rows[0]["value"][1]) <= 0:\n                    raise RuntimeError(f"Missing nonzero Prometheus metric: {expression}")\n            page.goto(BASE + "/d/mlops-model-health/model-health?from=now-15m&to=now",
+                      wait_until="domcontentloaded")
+            page.get_by_text("Total Predictions", exact=True).first.wait_for(timeout=60000)
+            page.get_by_text("Current Model Version", exact=True).first.wait_for(timeout=60000)
+            # Allow actual Prometheus scrapes and dashboard panels to render.
+            page.wait_for_timeout(20000)
+            page.screenshot(path=str(target), full_page=True)
+        except Exception:
+            # Real debugging evidence, distinctly labeled, never a success screenshot.
+            page.screenshot(path="smoke-logs/grafana-capture-failure.png", full_page=True)
+            print(f"Capture failed; visible page URL: {page.url}")
+            print(page.locator("body").inner_text(timeout=5000)[:1000])
+            raise
+        finally:
+            browser.close()
     if not target.is_file() or target.stat().st_size < 10000:
         raise RuntimeError("Grafana capture missing or unexpectedly small")
     print(f"Captured actual local dashboard: {target}")
