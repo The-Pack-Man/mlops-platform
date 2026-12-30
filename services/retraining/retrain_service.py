@@ -73,11 +73,8 @@ def evaluate(rows, old, new, seed):
 
 
 def get_cohorts(client, df):
-    versions = client.get_latest_versions(MODEL_NAME, stages=["Production"])
-    if not versions:
-        raise ValueError("Run initial training first")
-    old_version = str(versions[0].version)
-    champion = client.get_model_version(MODEL_NAME, old_version)
+    champion = client.get_model_version_by_alias(MODEL_NAME, "champion")
+    old_version = str(champion.version)
     if champion.tags.get("holdout_protocol") != HOLDOUT_PROTOCOL:
         raise ValueError("Champion lacks compatible holdout lineage; automatic promotion blocked")
     clean_max = int(champion.tags["clean_guardrail_max_id"])
@@ -144,12 +141,14 @@ def do_retrain():
                             pair={"clean":evaluate(cohorts["selection"]["clean"],champion,pipeline,42),
                                   "drift":evaluate(cohorts["selection"]["drift"],champion,pipeline,43)}
                             log_metrics("selection",pair); mlflow.log_metric("fit_seconds",duration)
-                            mlflow.sklearn.log_model(pipeline,artifact_path="model",registered_model_name=MODEL_NAME)
+                            mlflow.sklearn.log_model(pipeline,name="model",serialization_format="skops",
+                                                     skops_trusted_types=["xgboost.core.Booster", "xgboost.sklearn.XGBClassifier"],
+                                                     registered_model_name=MODEL_NAME)
                             versions=client.search_model_versions(f"name='{MODEL_NAME}'")
                             v=str(max((v for v in versions if v.run_id==trial.info.run_id),key=lambda v:int(v.version)).version)
                             client.set_model_version_tag(MODEL_NAME,v,"holdout_protocol",HOLDOUT_PROTOCOL)
                             client.set_model_version_tag(MODEL_NAME,v,"clean_guardrail_max_id",str(clean_max))
-                            client.transition_model_version_stage(name=MODEL_NAME,version=v,stage="Staging")
+                            client.set_model_version_tag(MODEL_NAME,v,"candidate_status","evaluated_selection")
                             trained[candidate]=(pipeline,v);selection_metrics[candidate]=pair
                             result={"params":params,"fit_seconds":duration,"version":v,"selection":pair,"guardrails":decide(pair["clean"],pair["drift"])}
                         except Exception as exc:
@@ -166,9 +165,9 @@ def do_retrain():
                     decision=decide(pair["clean"],pair["drift"]); log_metrics("confirmation",pair)
                     evidence.update({"finalist":finalist,"version":v,"confirmation":pair,"gates":decision["gates"],"decision":decision["recommendation"]})
                     if decision["recommendation"]=="candidate_eligible_for_next_review":
-                        client.transition_model_version_stage(name=MODEL_NAME,version=v,stage="Production",archive_existing_versions=True)
-                        evidence["promoted"]=True
                         client.set_model_version_tag(MODEL_NAME,v,"evaluated_drift_max_id",str(evaluated_max))
+                        client.set_registered_model_alias(MODEL_NAME,"champion",v)
+                        evidence["promoted"]=True
                         try:
                             import requests
                             response=requests.post(f"{SERVING_URL}/reload",timeout=10);response.raise_for_status()

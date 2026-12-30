@@ -35,9 +35,8 @@ def wait_until(check, timeout, label):
 
 
 def production():
-    versions = request(MLFLOW + "/api/2.0/mlflow/registered-models/get-latest-versions",
-                       {"name": "loan_default_model", "stages": ["Production"]})
-    return versions["model_versions"][0]["version"]
+    version = request(MLFLOW + "/api/2.0/mlflow/registered-models/alias?name=loan_default_model&alias=champion")
+    return str(version["model_version"]["version"])
 
 
 def prediction():

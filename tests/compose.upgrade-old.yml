@@ -1,0 +1,10 @@
+# Baseline images from review commit fd1d745. Used only with disposable test data.
+services:
+  postgres:
+    image: postgres:15-alpine
+  redis:
+    image: redis:7-alpine
+  prometheus:
+    image: prom/prometheus:v2.51.2
+  grafana:
+    image: grafana/grafana:10.4.2

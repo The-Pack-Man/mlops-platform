@@ -23,6 +23,8 @@ services:
       - postgresql://mlops:${MLOPS_POSTGRES_PASSWORD:?Set guest-local database password}@postgres:5432/mlops
       - --default-artifact-root
       - /mlflow/artifacts
+      - --allowed-hosts
+      - mlflow:5000,localhost:5000,127.0.0.1:5000
       - --host
       - 0.0.0.0
       - --port

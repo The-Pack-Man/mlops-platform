@@ -29,7 +29,7 @@ def test_lifecycle(tmp_path,monkeypatch):
     monkeypatch.setattr(train,"load_data",lambda **_:clean)
     assert train.train()
     reg=mlflow.MlflowClient(uri)
-    assert str(reg.get_latest_versions(train.MODEL_NAME,stages=["Production"])[0].version)=="1"
+    assert str(reg.get_model_version_by_alias(train.MODEL_NAME,"champion").version)=="1"
     sink=MagicMock()
     monkeypatch.setattr(serving,"get_pg",lambda:sink)
     serving._model,serving._model_version=serving.load_model()
@@ -77,7 +77,7 @@ def test_lifecycle(tmp_path,monkeypatch):
     else:
         assert ev["finalist"]==ev["selection"]["selected"]
         assert ev["promoted"]==all(g["pass"] for g in ev["gates"].values())
-    production=str(reg.get_latest_versions(train.MODEL_NAME,stages=["Production"])[0].version)
+    production=str(reg.get_model_version_by_alias(train.MODEL_NAME,"champion").version)
     assert production==(ev["version"] if ev["promoted"] else "1")
     assert sc.post("/reload").json()["version"]==production
     assert sc.post("/predict",json=payload).json()["model_version"]==production
@@ -88,6 +88,12 @@ def test_lifecycle(tmp_path,monkeypatch):
     assert next_ev["reason"]=="insufficient_fresh_holdout"
     assert next_ev["cohorts"]["confirmation"]["drift"]["rows"]==0
     assert len(reg.search_model_versions(f"name='{train.MODEL_NAME}'"))==4
+    # If an upgraded registry lacks an alias, initial training must fail closed.
+    import pytest
+    reg.delete_registered_model_alias(train.MODEL_NAME,"champion")
+    with pytest.raises(RuntimeError, match="no champion alias"):
+        train.train()
+    reg.set_registered_model_alias(train.MODEL_NAME,"champion",production)
 
 
 def test_confirmation_routing_and_promotion_controlled(monkeypatch):
@@ -102,7 +108,7 @@ def test_confirmation_routing_and_promotion_controlled(monkeypatch):
         reg=MagicMock()
         v1=SimpleNamespace(version="1",run_id="baseline",tags={"holdout_protocol":retrain.HOLDOUT_PROTOCOL,"clean_guardrail_max_id":"3000","evaluated_drift_max_id":"3000"})
         versions=[v1]
-        reg.get_latest_versions.return_value=[v1]
+        reg.get_model_version_by_alias.return_value=v1
         reg.get_model_version.return_value=v1
         reg.search_model_versions.side_effect=lambda *_:list(versions)
         monkeypatch.setattr(retrain,"MlflowClient",lambda *_:reg)
@@ -155,7 +161,33 @@ def test_confirmation_routing_and_promotion_controlled(monkeypatch):
         assert len([x for x in evaluated if x[0]==1])==6
         confirm=[x for x in evaluated if x[0]==0]
         assert len(confirm)==2 and {x[1] for x in confirm}=={id(fit_models[0])}
-        promotions=[c for c in reg.transition_model_version_stage.call_args_list if c.kwargs.get("stage")=="Production"]
+        promotions=[c for c in reg.set_registered_model_alias.call_args_list if c.args[1]=="champion"]
         assert result["promoted"] is confirmation_passes
         assert len(promotions)==int(confirmation_passes)
-        if confirmation_passes: assert promotions[0].kwargs["version"]=="2"
+        if confirmation_passes: assert promotions[0].args[2]=="2"
+
+
+def test_explicit_legacy_alias_adoption(tmp_path):
+    from services.training.migrate_registry import migrate
+    from unittest.mock import MagicMock
+    from types import SimpleNamespace
+    import pytest
+
+    client = MagicMock()
+    candidate = SimpleNamespace(version="1", current_stage="Production", tags={
+        "holdout_protocol": train.HOLDOUT_PROTOCOL,
+        "clean_guardrail_max_id": "3000", "evaluated_drift_max_id": "4500",
+    })
+    client.get_model_version.return_value = candidate
+    client.get_registered_model.return_value = SimpleNamespace(aliases={})
+    assert migrate(client, train.MODEL_NAME, "1") == "ready_to_migrate"
+    client.set_registered_model_alias.assert_not_called()
+    assert migrate(client, train.MODEL_NAME, "1", apply=True) == "migrated"
+    client.set_registered_model_alias.assert_called_once_with(train.MODEL_NAME, "champion", "1")
+    candidate.current_stage = "Staging"
+    with pytest.raises(ValueError):
+        migrate(client, train.MODEL_NAME, "1", apply=True)
+    candidate.current_stage = "Production"
+    client.get_registered_model.return_value = SimpleNamespace(aliases={"champion": "2"})
+    with pytest.raises(ValueError):
+        migrate(client, train.MODEL_NAME, "1", apply=True)

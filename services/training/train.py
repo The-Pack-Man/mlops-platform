@@ -77,9 +77,9 @@ def build_pipeline(params: dict) -> Pipeline:
 
 # ── MLflow helpers ────────────────────────────────────────────────────────────
 def promote_model(client: MlflowClient, model_name: str, version: str):
-    """Archive current Production, promote new version."""
-    client.transition_model_version_stage(name=model_name, version=version, stage="Production", archive_existing_versions=True)
-    log.info("Promoted version %s to Production.", version)
+    """Move the single champion alias only after lineage tags are stored."""
+    client.set_registered_model_alias(model_name, "champion", version)
+    log.info("Promoted version %s to champion.", version)
 
 
 # ── main training loop ────────────────────────────────────────────────────────
@@ -113,9 +113,16 @@ def train(use_drift_data: bool = False, retrain_trigger: bool = False):
     mlflow.set_tracking_uri(MLFLOW_URI)
     mlflow.set_experiment("loan_default")
     client = MlflowClient(MLFLOW_URI)
-    if client.search_registered_models(filter_string=f"name = '{MODEL_NAME}'") and client.get_latest_versions(MODEL_NAME, stages=["Production"]):
-        log.info("Initial training skipped: use retraining to compare against existing champion.")
-        return True
+    if client.search_registered_models(filter_string=f"name = '{MODEL_NAME}'"):
+        model = client.get_registered_model(MODEL_NAME)
+        if "champion" in model.aliases:
+            client.get_model_version_by_alias(MODEL_NAME, "champion")
+            log.info("Initial training skipped: use retraining to compare against existing champion.")
+            return True
+        # Never overwrite existing model history merely because a legacy
+        # registry has no champion alias after a software upgrade.
+        if client.search_model_versions(f"name='{MODEL_NAME}'"):
+            raise RuntimeError("Existing registry has no champion alias; see docs/registry-migration.md")
     clean_max = int(df.loc[~df["drift_injected"], "id"].max())
 
     with mlflow.start_run() as run:
@@ -150,7 +157,9 @@ def train(use_drift_data: bool = False, retrain_trigger: bool = False):
         # Register model
         mlflow.sklearn.log_model(
             pipeline,
-            artifact_path="model",
+            name="model",
+            serialization_format="skops",
+            skops_trusted_types=["xgboost.core.Booster", "xgboost.sklearn.XGBClassifier"],
             registered_model_name=MODEL_NAME,
         )
 

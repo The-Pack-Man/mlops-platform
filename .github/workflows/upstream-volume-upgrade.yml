@@ -1,0 +1,19 @@
+name: Upstream volume compatibility
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  persisted-volume-upgrade:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test old-to-new infrastructure images on disposable volumes
+        run: bash tests/upstream_volume_upgrade.sh
+      - name: Preserve version and persisted-state reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: upstream-volume-upgrade-evidence
+          path: upgrade-logs/
+          if-no-files-found: error

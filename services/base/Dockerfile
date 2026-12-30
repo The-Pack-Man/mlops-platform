@@ -1,15 +1,15 @@
 FROM python:3.11-slim
 
-# Pin a patched installer; keep MLflow runtime dependencies independently constrained.
+# Pin a patched installer; pin a supported runtime toolchain.
 RUN python -m pip install --no-cache-dir --upgrade pip==26.3.1
 
-RUN apt-get update && apt-get install -y --no-install-recommends curl && \
+RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends curl && \
     rm -rf /var/lib/apt/lists/*
 
 # Install the heavy shared deps once
 RUN pip install --no-cache-dir \
-    "setuptools<81" "sqlalchemy<2.1" \
-    mlflow==2.13.2 \
+    "setuptools==84.1.0" "sqlalchemy==2.1.10" \
+    mlflow==3.19.0 \
     scikit-learn==1.5.0 \
     xgboost==2.0.3 \
     pandas==2.2.2 \

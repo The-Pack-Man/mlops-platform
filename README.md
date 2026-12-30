@@ -134,7 +134,7 @@ curl http://localhost:8001/status | python -m json.tool
 ### Step 5 — Confirm model promotion
 
 In MLflow UI → Models → `loan_default_model`, you'll see a new version
-in Staging after each completed trial. Only the best guardrail-eligible validation challenger can advance after passing independent confirmation. A rejection keeps the champion.
+with a candidate-status tag after each completed trial. Only the best guardrail-eligible validation challenger can advance after passing independent confirmation. A rejection keeps the champion.
 
 In Grafana, the **Current Model Version** panel increments only after promotion and serving reload.
 
@@ -214,3 +214,6 @@ The [synthetic local lifecycle result](docs/local-lifecycle-result.json) recorde
 docker compose down          # stop containers, keep volumes
 docker compose down -v       # stop + wipe all data (full reset)
 ```
+
+For existing MLflow 2 local databases, see the [explicit registry upgrade guide](docs/registry-migration.md) before starting the upgraded stack. The old measured demo evidence above is historical; the runtime now uses a single champion alias.
+Existing data volumes also require the [upstream image migration guide](docs/upstream-upgrades.md).

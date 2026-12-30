@@ -8,3 +8,6 @@ venv/
 Thumbs.db
 
 /demo-output/
+
+/upgrade-logs/
+/security-reports/

@@ -90,3 +90,5 @@ The existing demo binds exposed web ports to loopback, but this limits access
 rather than eliminating vulnerabilities in software and its inputs. The stack
 is for local educational use and is **not production-security-ready**. Do not
 deploy publicly or merge on the assumption that scanning equals remediation.
+
+The newer framework/image migration is documented in [registry migration](registry-migration.md) and [upstream image upgrades](upstream-upgrades.md). The initial audit above remains historical evidence, not the latest scan.

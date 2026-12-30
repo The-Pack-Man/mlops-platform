@@ -107,10 +107,12 @@ def get_redis():
 def load_model(stage: str = MODEL_STAGE) -> tuple:
     mlflow.set_tracking_uri(MLFLOW_URI)
     client = MlflowClient(MLFLOW_URI)
-    versions = client.get_latest_versions(MODEL_NAME, stages=[stage])
-    if not versions:
-        raise ValueError(f"No model in stage {stage}")
-    version = str(versions[0].version)
+    # Preserve the existing /reload?stage=Production interface while looking
+    # up the explicit alias instead of deprecated registry stages. No automatic
+    # selection of unevaluated challenger candidates.
+    if stage not in ("Production", "champion"):
+        raise ValueError("Only the champion alias is supported")
+    version = str(client.get_model_version_by_alias(MODEL_NAME, "champion").version)
     model = mlflow.sklearn.load_model(f"models:/{MODEL_NAME}/{version}")
     log.info("Loaded model version %s from stage %s", version, stage)
     return model, version

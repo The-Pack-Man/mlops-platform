@@ -18,7 +18,7 @@ services:
   # ── infrastructure ───────────────────────────────────────────────────────────
 
   postgres:
-    image: postgres:15-alpine
+    image: postgres:15.20-alpine3.25
     environment:
       POSTGRES_DB: mlops
       POSTGRES_USER: mlops
@@ -36,7 +36,7 @@ services:
     restart: unless-stopped
 
   redis:
-    image: redis:7-alpine
+    image: redis:8.12.2-alpine3.23
     volumes:
       - redis_data:/data
     networks:
@@ -219,7 +219,7 @@ services:
 
   # ── prometheus ────────────────────────────────────────────────────────────────
   prometheus:
-    image: prom/prometheus:v2.51.2
+    image: prom/prometheus:v3.13.7
     volumes:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus_data:/prometheus
@@ -231,7 +231,7 @@ services:
 
   # ── grafana ───────────────────────────────────────────────────────────────────
   grafana:
-    image: grafana/grafana:10.4.2
+    image: grafana/grafana:13.4.1
     depends_on:
       - prometheus
     environment:
