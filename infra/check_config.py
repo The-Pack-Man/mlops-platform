@@ -41,7 +41,7 @@ def check_compose(command):
         assert services[name]['environment']['POSTGRES_PASSWORD'] == DB_FIXTURE, name
     assert services['grafana']['environment']['GF_SECURITY_ADMIN_PASSWORD'] == GRAFANA_FIXTURE
     mlflow_command = services['mlflow']['command']
-    assert mlflow_command[mlflow_command.index('--backend-store-uri') + 1] == f'postgresql://mlops:{DB_FIXTURE}@postgres:5432/mlops'
+    assert mlflow_command[mlflow_command.index('--backend-store-uri') + 1] == f'postgresql+psycopg2://mlops:{DB_FIXTURE}@postgres:5432/mlops'
     print('Compose config: exactly five loopback TCP bindings, no public DB/Redis/cache ports, generated-secret overlay wired to all consumers.')
 
 

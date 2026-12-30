@@ -25,11 +25,12 @@ migrations. These are manual local operations on **your verified Compose project
    the backup or restore shell commands against a different project by accident.
 3. With PostgreSQL running and writers stopped, build the new images. Run
    `mlflow db upgrade <existing-backend-store-uri>` using the new MLflow
-   image, the existing database URI and the correct Compose network. Do not
+   image, the existing database URI with explicit `postgresql+psycopg2://`
+   driver scheme, and the correct Compose network. Do not
    put database credentials into shell history or commit them. Consult the
    official 3.19 guide for databases containing trace analytics data.
 4. Start only MLflow. Use the included explicit alias migration preview:
-   `docker compose run --rm --no-deps training python migrate_registry.py --version VERIFIED_VERSION`.
+   `docker compose --project-name "$STACK_PROJECT" run --rm --no-deps training python migrate_registry.py --version VERIFIED_VERSION`.
    If the preview says `ready_to_migrate`, and the version matches the
    previous Production model you verified, repeat with `--apply`. The tool
    refuses to adopt challengers or overwrite a different champion alias.

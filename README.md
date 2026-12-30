@@ -196,11 +196,11 @@ At each drift trigger (or manual retrain), generate three fixed XGBoost recipes:
 Each trial uses the identical heldout rows for champion and challenger, with paired bootstrap 95% intervals. Selection uses drift Brier improvement (primary), then ROC-AUC improvement, then recipe name; every predeclared clean Brier, drift Brier, AUC, recall and FPR gate must first pass. Only the single eligible finalist sees confirmation. No winner or failed confirmation retains champion. Completed cycles consume their drift batch even when rejected; underpowered checks do not. MLflow records each nested trial, metrics, decision, and cycle JSON. Freshness limits repeated data reuse; frozen clean cohorts are still reused and sequential testing remains a limitation. Do not use this demo for real credit decisions.
 
 ## Local integration tests without Docker
-Activate a Python 3.11+ virtual environment and run:
+Activate a Python 3.12 virtual environment and run:
 
 ```bash
-python -m pip install -r services/serving/requirements.txt -r services/monitoring/requirements.txt -r services/retraining/requirements.txt "setuptools<81" "sqlalchemy<2.1" "httpx<0.29" pytest
-python -m pytest -q -s tests/test_local_lifecycle.py
+python -m pip install -r services/serving/requirements.txt -r services/monitoring/requirements.txt -r services/retraining/requirements.txt "setuptools==84.1.0" "sqlalchemy==2.1.10" httpx pytest
+python -m pytest -q -s tests/test_local_lifecycle.py experiments/test_run.py tests/test_security_gate.py
 ```
 
 Tests use actual local SQLite MLflow, XGBoost, Evidently and FastAPI ASGI routes. Postgres reads/logging and HTTP transport are replaced with synthetic fixtures; no Docker, Redis, or monitoring dashboard verification is implied.

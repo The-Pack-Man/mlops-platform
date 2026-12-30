@@ -20,7 +20,7 @@ services:
       - mlflow
       - server
       - --backend-store-uri
-      - postgresql://mlops:${MLOPS_POSTGRES_PASSWORD:?Set guest-local database password}@postgres:5432/mlops
+      - postgresql+psycopg2://mlops:${MLOPS_POSTGRES_PASSWORD:?Set guest-local database password}@postgres:5432/mlops
       - --default-artifact-root
       - /mlflow/artifacts
       - --allowed-hosts

@@ -92,3 +92,31 @@ is for local educational use and is **not production-security-ready**. Do not
 deploy publicly or merge on the assumption that scanning equals remediation.
 
 The newer framework/image migration is documented in [registry migration](registry-migration.md) and [upstream image upgrades](upstream-upgrades.md). The initial audit above remains historical evidence, not the latest scan.
+
+### Framework/platform migration interim audit
+
+[Run 52678480248](https://github.com/The-Pack-Man/mlops-platform/actions/runs/52678480248)
+scanned all eleven updated images and retained an [artifact with 44 reports](https://github.com/The-Pack-Man/mlops-platform/actions/runs/52678480248/artifacts/18210173602).
+
+- Each of seven Python image inventories now contained **zero published-fix
+  advisories** and one advisory without a fix (Pillow 13.0.0,
+  GHSA-rr9w-vmjp-9cg9). This is not a claim of zero known vulnerabilities.
+- Base-derived and MLflow image fixable HIGH/CRITICAL Trivy findings dropped
+  to one each (setuptools 70.3.0, CVE-2025-47273), even though installed
+  setuptools was already patched. Python 3.11's bundled setuptools wheel
+  can coexist with its newer installed package. The follow-up switches to
+  the official Python 3.12.16 slim image; [Python 3.12 removed that bundled
+  wheel](https://docs.python.org/3.12/whatsnew/3.12.html) upstream. No scanner
+  rule is changed and final CI must verify remediation.
+- Grafana 13.4.1: 98 fixable HIGH/CRITICAL findings (from 163);
+  Prometheus 3.13.7 LTS: 12 (from 133); Redis 8.12.2: 9 (from 13);
+  PostgreSQL 15.20: 33 (unchanged, including 30 in the image's Go-built
+  gosu helper). Counts are per-image entries, not deduplicated CVEs.
+- Grafana and Prometheus include vendor-compiled Go binaries still using
+  affected runtime/toolchain versions. The available patched Go versions
+  in the scanner do not make a compatible rebuilt vendor image available
+  automatically. The current Redis and PostgreSQL Alpine layers also
+  include package-level findings. We retain official images rather than
+  removing bundled binaries or disabling findings. Do not deploy these
+  builds as production; use the full reports to assess applicability and
+  monitor upstream fixed images.

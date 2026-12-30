@@ -1,4 +1,4 @@
-FROM python:3.11-slim
+FROM python:3.12.16-slim-trixie
 
 # Pin a patched installer; pin a supported runtime toolchain.
 RUN python -m pip install --no-cache-dir --upgrade pip==26.3.1
