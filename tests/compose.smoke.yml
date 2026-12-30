@@ -1,0 +1,26 @@
+# Accelerate the demo clock and bound CPU use, without altering the distribution
+# or statistical guardrails. Used only by the ephemeral CI smoke stack.
+services:
+  data_simulator:
+    environment:
+      INTERVAL_SECONDS: "0.025"
+  training:
+    environment:
+      OMP_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "2"
+  serving:
+    environment:
+      OMP_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "2"
+  retraining:
+    environment:
+      OMP_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "2"
+  monitoring:
+    environment:
+      CHECK_INTERVAL_MIN: "1"
+      RETRAIN_COOLDOWN_MIN: "1"
+      OMP_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "2"
+      EVIDENTLY_DISABLE_TELEMETRY: "1"
+      DO_NOT_TRACK: "1"
